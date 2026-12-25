@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "treasure-tool"
+version = "1.0.0"
+description = "Prints labels for random role-playing treasures; a QR code reveals what they really are"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT AND OFL-1.1"
+license-files = ["LICENSE", "THIRD-PARTY-NOTICES.md", "treasure/fonts/OFL.txt"]
+dependencies = ["bleak>=3.1,<4", "pillow>=12", "segno>=1.6.6,<2", "keyring>=25.7"]
+
+[project.optional-dependencies]
+test = ["pytest", "pyftpdlib", "pyOpenSSL", "cryptography", "zxing-cpp"]
+
+[project.scripts]
+treasure-tool = "treasure.__main__:main"
+
+[tool.setuptools]
+packages = ["treasure", "treasure.fonts"]
+package-data = { treasure = ["page.html"], "treasure.fonts" = ["*"] }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]

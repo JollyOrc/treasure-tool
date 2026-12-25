@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Treasure Tool</title>
+<style>
+:root { color-scheme: light dark; --bg: #f3ead7; --ink: #2b2118; --card: #fffaf0; --line: #8a7455; --bad: #9c1c1c; --good: #2c6330; }
+@media (prefers-color-scheme: dark) { :root { --bg: #1d1813; --ink: #eee3cf; --card: #2d251d; --line: #a08a68; --bad: #ff9a8c; --good: #9bd49f; } }
+* { box-sizing: border-box; }
+body { margin: 0 auto; padding: 1.5rem; max-width: 70rem; background: var(--bg); color: var(--ink); font: 1.2rem/1.45 Georgia, serif; }
+[hidden] { display: none !important; }
+header, .row { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; }
+.grow { flex: 1; }
+button { font: inherit; color: inherit; background: var(--card); border: 2px solid var(--line); border-radius: .6rem; padding: .4rem .9rem; cursor: pointer; }
+button:hover:enabled, button:focus-visible { outline: 3px solid var(--line); }
+button:disabled { opacity: .5; cursor: default; }
+#categories { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1rem; margin: 1.5rem 0; }
+#categories button { min-height: 8rem; font-size: 1.8rem; overflow-wrap: anywhere; }
+input { font: inherit; color: inherit; background: var(--card); border: 2px solid var(--line); border-radius: .6rem; padding: .4rem .9rem; min-width: 12rem; }
+#ask label { flex-basis: 100%; }
+#settings label { display: block; margin: .8rem 0; } #settings input:not([type=checkbox]) { display: block; width: 100%; }
+#settings input[type=checkbox] { min-width: 0; width: 1.2rem; height: 1.2rem; } fieldset { border: 1px solid var(--line); border-radius: .6rem; }
+[aria-invalid=true] { border-color: var(--bad) !important; } .why { display: block; color: var(--bad); }
+small { display: block; font-size: 1rem; }
+#message { min-height: 2em; font-size: 1.4rem; }
+.good { color: var(--good); } .bad { color: var(--bad); }
+.row { border-top: 1px solid var(--line); padding: .6rem 0; }
+.long { white-space: pre-wrap; flex-basis: 100%; }
+summary { cursor: pointer; padding: .5rem 0; }
+</style>
+<header><span id="printer" class="grow" role="status">Looking for the printer …</span><button id="publish" hidden>Publish</button><button id="open">Settings</button><button id="check">Check printer</button><button id="quit">Quit</button></header>
+<main>
+<form id="settings" hidden>
+<h2>Settings</h2>
+<label>Folder with the treasure notes<input name="notes" autocomplete="off"><small>The full path. Every Markdown file in it becomes a button.</small></label>
+<label>Web address for the treasures<input name="address" autocomplete="off" placeholder="t.example.org"><small>At most 34 characters, better 18 or fewer: the label then has more room for words. Labels already printed keep their old address, so leave the old pages where they are.</small></label>
+<fieldset><legend>Upload by encrypted FTP</legend>
+<label>Server<input name="host" autocomplete="off" placeholder="ftp.example.org"></label>
+<label>Port<input name="ftp_port" inputmode="numeric" autocomplete="off"></label>
+<label>User name<input name="user" autocomplete="off"></label>
+<label>Password<input name="password" type="password" autocomplete="new-password"><small>Kept in this computer's password store. Leave empty to keep the one already saved.</small></label>
+<label>Folder on the server<input name="folder" autocomplete="off"><small>The folder that the web address shows.</small></label>
+<label class="tick"><input name="only_this_site" type="checkbox"> This account sees only this website, so “/” is allowed as its folder</label>
+</fieldset>
+<p id="outcome" role="status" aria-live="polite"></p>
+<div class="row"><button id="save">Save</button><button id="test" type="button">Test connection</button><button id="close" type="button">Close</button></div>
+<p><small id="file"></small></p>
+</form>
+<div id="table">
+<div id="categories"></div>
+<form id="ask" class="row" hidden><label for="words"></label><input id="words" class="grow" maxlength="100" autocomplete="off"><button id="print">Print</button><button id="cancel" type="button">Cancel</button></form>
+<p id="message" role="status" aria-live="polite"></p>
+<div id="report"></div>
+<div id="failed"></div>
+<details id="record"><summary>Printed labels</summary><div id="rows"></div></details>
+<details id="publishing" hidden><summary>Publishing</summary><div class="row"><span class="grow">If the web host has lost its files: put every page back at its old address.</span><button id="everything">Upload everything again</button></div></details>
+<details id="problems" hidden><summary></summary><div id="list"></div></details>
+</div>
+</main>
+<script>
+const token = "{{token}}", $ = id => document.getElementById(id);
+let busy = false, asking = null, failed = 0, asks = new Set();
+function el(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function button(text, action) { const b = el("button", text); b.onclick = action; b.disabled = busy; return b; }
+function say(text, cls) { $("message").textContent = text; $("message").className = cls || ""; }
+async function call(path, body) {
+  let r;
+  try {
+    r = await fetch(path, {method: body ? "POST" : "GET", headers: {"X-Treasure-Token": token}, body: body && JSON.stringify(body)});
+  } catch { throw new Error("The app is not running. Start it again."); }
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error);
+  return data;
+}
+function printerIs(text, good) { $("printer").textContent = text; $("printer").className = "grow " + (good ? "good" : "bad"); }
+async function checkPrinter() {
+  if (busy) return;
+  lock(true);
+  $("printer").className = "grow"; $("printer").textContent = "Looking for the printer …";
+  try {
+    const p = await call("/api/printer");
+    printerIs(p.ready ? "Printer ready" : p.text, p.ready);
+  } catch (e) { printerIs(e.message, false); }
+  lock(false); await refresh();
+}
+function lock(on) { busy = on; for (const b of document.querySelectorAll("button")) b.disabled = on || b.dataset.empty === "1"; }
+async function act(path, body, doing, done) {
+  if (busy) return false;
+  let good = false;
+  lock(true); say(doing);
+  try {
+    await call(path, body); say(done, "good"); good = true;
+    if (path !== "/api/put-back") printerIs("Printer ready", true);
+  } catch (e) {
+    say(e.message, "bad");
+    if (/^(The printer|Printer|Bluetooth)/.test(e.message)) printerIs(e.message, false);
+  }
+  lock(false); await refresh();
+  return good;
+}
+function ask(name) {
+  if (name !== asking) $("words").value = "";  // the text stays only while the field is open
+  asking = name; $("ask").hidden = !name;
+  if (!name) return;
+  $("ask").firstChild.textContent = `${name}: what do the players find?`;
+  say(""); $("words").focus();
+}
+$("cancel").onclick = () => ask(null);
+$("ask").onsubmit = async event => {
+  event.preventDefault();
+  if (busy) return;
+  const before = failed;
+  $("words").readOnly = true;
+  const good = await act("/api/draw-value", {category: asking, text: $("words").value}, "Putting it online and printing …", "Label printed.");
+  $("words").readOnly = false;
+  if (good || failed > before) ask(null); else $("words").focus();  // a failed label has its own "Print again"
+};
+const again = r => button("Print again", () => act("/api/again", {id: r.id}, "Printing …", "Label printed."));
+const back = r => button("Put back", () => { if (confirm(asks.has(r.category) ? "Mark this treasure as put back? Its page stays online." : "Put this treasure back? It can then be drawn again.")) act("/api/put-back", {id: r.id}, "", "Put back."); });
+function when(r) { return new Date(r.time).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}); }
+async function refresh() {
+  let s;
+  try { s = await call("/api/state"); } catch (e) { say(e.message, "bad"); return; }
+  if (s.damaged) say(s.damaged, "bad");
+  failed = s.failed.length; asks = new Set(s.categories.filter(c => c.ask).map(c => c.name));
+  $("categories").replaceChildren(...s.categories.map(c => {
+    const b = button(c.name, () => c.ask ? ask(c.name) : act("/api/draw", {category: c.name}, "Printing …", "Label printed."));
+    b.append(el("small", c.ask ? (c.left ? "asks for the label" : "no values") : c.left ? "" : c.waiting ? "not published yet" : "nothing left"));
+    if (!c.left) { b.dataset.empty = "1"; b.disabled = true; }
+    return b;
+  }));
+  if (!s.categories.length && !s.damaged) $("categories").append(el("p", "No treasure notes found."));
+  $("failed").replaceChildren(...s.failed.map(r => {
+    const d = el("div", "", "row"); d.append(el("span", `Not printed: ${r.category}, ${when(r)}`, "grow bad"), again(r), back(r)); return d;
+  }));
+  $("publish").hidden = $("publishing").hidden = !s.can_publish;
+  const waiting = s.categories.reduce((n, c) => n + c.waiting, 0);
+  $("publish").textContent = waiting ? `Publish (${waiting})` : "Publish";
+  $("problems").hidden = !s.problems.length;
+  $("problems").firstChild.textContent = `Check the notes (${s.problems.length})`;
+  $("list").replaceChildren(...s.problems.map(p => el("p", `${p.note}${p.line ? ", line " + p.line : ""}: ${p.text}`)));
+  if ($("record").open) await showRecord();
+}
+async function publish(path, body) {
+  if (busy) return;
+  lock(true); say("Publishing …"); $("report").replaceChildren();
+  let r;
+  try { r = await call(path, body); } catch (e) { say(e.message, "bad"); }
+  lock(false);
+  if (r) {
+    const done = path === "/api/publish" ? "newly online" : "online";
+    const open = r.questions.length || r.messages.length;
+    say(r.published ? `${r.published} ${r.published === 1 ? "treasure" : "treasures"} ${done}.` : open ? "Nothing was put online." : "Everything is already online.", r.messages.length ? "bad" : "good");
+    $("report").append(...r.messages.map(m => el("p", m, "bad")), ...r.questions.map(q => {
+      const d = el("div", "", "row");
+      d.append(el("span", `“${q.new}” looks like an edited version of “${q.old}”, which was already handed out. Which is it?`, "grow"),
+        button("Same treasure, stays out", () => publish("/api/publish", {answers: {[q.id]: "same"}})),
+        button("New treasure, can be drawn", () => publish("/api/publish", {answers: {[q.id]: "new"}})));
+      return d;
+    }));
+  }
+  await refresh();
+}
+async function showRecord() {
+  let rows;
+  try { rows = await call("/api/record"); } catch (e) { say(e.message, "bad"); return; }
+  $("rows").replaceChildren(...rows.filter(r => r.short !== null).map(r => {
+    const d = el("div", "", "row");
+    d.append(el("span", `${when(r)} · ${r.category} · ${r.short}`, "grow"));
+    if (r.state === "put back") d.append(el("em", "put back")); else d.append(again(r), back(r));
+    const show = button("Show text", async () => {
+      try { d.append(el("div", (await call("/api/long", {id: r.id})).text, "long")); show.remove(); } catch (e) { say(e.message, "bad"); }
+    });
+    d.append(show);
+    return d;
+  }));
+  if (!$("rows").children.length) $("rows").append(el("p", "No labels yet."));
+}
+const form = $("settings"), box = name => form.elements[name];
+function wrongs(found) {
+  for (const old of form.querySelectorAll(".why")) old.remove();
+  for (const input of form.elements) input.removeAttribute("aria-invalid");
+  for (const [name, text] of Object.entries(found)) { box(name).setAttribute("aria-invalid", "true"); box(name).after(el("span", text, "why")); }
+  const first = Object.keys(found)[0];
+  if (first) box(first).focus();
+}
+function outcome(text, cls) { $("outcome").textContent = text; $("outcome").className = cls || ""; }
+async function openSettings() {
+  let s;
+  try { s = await call("/api/settings"); } catch (e) { say(e.message, "bad"); return false; }
+  for (const [name, value] of Object.entries(s.values)) if (name === "only_this_site") box(name).checked = value; else box(name).value = value;
+  box("password").value = "";
+  form.hidden = false; $("table").hidden = true;
+  $("file").textContent = `Kept in ${s.file}`;
+  outcome(s.damaged || (s.missing ? "Welcome! Choose the folder with your treasure notes. The web host can wait until later." : ""), s.damaged ? "bad" : "");
+  wrongs(s.wrong);
+  return s.missing;
+}
+async function sendSettings(path, doing) {
+  if (busy) return null;
+  lock(true); outcome(doing); wrongs({});
+  const body = Object.fromEntries(["notes", "address", "host", "user", "folder", "ftp_port", "password"].map(n => [n, box(n).value]));
+  body.only_this_site = box("only_this_site").checked;
+  let r = null;
+  try { r = await call(path, body); } catch (e) { outcome(e.message, "bad"); }
+  lock(false);
+  if (r && Object.keys(r.wrong).length) { outcome("Please check the marked fields.", "bad"); wrongs(r.wrong); return null; }
+  return r;
+}
+async function closeSettings() { box("password").value = ""; form.hidden = true; $("table").hidden = false; await refresh(); }
+form.onsubmit = async event => {
+  event.preventDefault();
+  if (await sendSettings("/api/settings", "Saving …")) { await closeSettings(); say("Settings saved.", "good"); }
+};
+$("test").onclick = async () => {
+  const r = await sendSettings("/api/settings/test", "Signing in …");
+  if (r) outcome(r.problem || "The web host answers and the folder is there. Nothing was uploaded or saved.", r.problem ? "bad" : "good");
+};
+$("open").onclick = () => { if (form.hidden) openSettings(); };
+$("close").onclick = closeSettings;
+$("record").ontoggle = () => { if ($("record").open) showRecord(); };
+$("publish").onclick = () => publish("/api/publish", {});
+$("everything").onclick = () => publish("/api/publish-everything", {});
+$("check").onclick = checkPrinter;
+$("quit").onclick = async () => { try { await call("/api/quit", {}); } catch {} document.body.replaceChildren(el("p", "Treasure Tool has ended. You can close this page.")); };
+refresh().then(openIfNew).then(checkPrinter);
+async function openIfNew() { if (!$("categories").querySelector("button") && !(await openSettings())) await closeSettings(); }
+</script>
+</html>
