@@ -41,8 +41,26 @@ def fetch(url: str) -> bytes:
         raise PublishError(f"the address cannot be reached ({reason})") from e
 
 
+class _Socket(ssl.SSLSocket):
+    def unwrap(self):
+        """Now and then the goodbye fails with TLS 1.3, although all data was sent (seen on GitHub's Linux).
+
+        It need not stop the upload: the server still has to confirm the transfer, and every page is
+        compared at its public address before it counts.
+        """
+        try:
+            return super().unwrap()
+        except ssl.SSLError as e:
+            if "SHUTDOWN_WHILE_IN_INIT" not in str(e):
+                raise
+
+
 class _Connection(ftplib.FTP_TLS):
     """Many servers want file transfers to reuse the encryption of the login."""
+
+    def __init__(self, **more):
+        super().__init__(**more)
+        self.context.sslsocket_class = _Socket
 
     def ntransfercmd(self, cmd, rest=None):
         conn, size = ftplib.FTP.ntransfercmd(self, cmd, rest)

@@ -298,6 +298,19 @@ def test_connection_lost_half_way(notes_dir, start, host, store):
     assert not list(host.folder.rglob("*.part"))
 
 
+@pytest.mark.parametrize("cause, published", [("SHUTDOWN_WHILE_IN_INIT", 2), ("BAD_RECORD_MAC", 0)])
+def test_goodbye_that_crosses_a_late_message(notes_dir, start, host, monkeypatch, cause, published):
+    """TLS 1.3 on a slow day: the transfer is complete, only the goodbye complains."""
+    note(notes_dir, TWO); real = ssl.SSLSocket.unwrap
+
+    def unwrap(self):
+        real(self)
+        raise ssl.SSLError(1, f"[SSL: {cause}] pretend")
+    monkeypatch.setattr(ssl.SSLSocket, "unwrap", unwrap)
+    r = start().publish()
+    assert r["published"] == published and bool(r["messages"]) == (published == 0)
+
+
 def test_uploaded_but_not_reachable(notes_dir, start, host):
     note(notes_dir, TWO); host.reachable = False; a = start(); r = a.publish()
     assert r["published"] == 0 and any("certificate" in m for m in r["messages"])
