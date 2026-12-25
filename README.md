@@ -13,7 +13,7 @@ Internally it's an AiYin D11s made by Xiamen Print Future Technology.
 > This project was created with AI agents. None of the code was written by
 > hand. I am not a developer; use this at your own discretion.
 
-<img alt="image" src="https://github.com/user-attachments/assets/6d3bb0d0-9b77-48c5-aec1-eceac3eac5e5" />
+<img width=500 alt="image" src="https://github.com/user-attachments/assets/6d3bb0d0-9b77-48c5-aec1-eceac3eac5e5" />
 
 
 ## What you need
