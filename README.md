@@ -1,11 +1,14 @@
 # Treasure Tool
 
-Your players open a chest. You press a button, and a small label comes out of
-the printer: “Silver ring, warm to the touch”, and a QR code. Whoever scans it
-reads what the ring really is.
+Want to hand out players loot, but don't want it immediately known what value it
+is, or what exactly "that plain golden ring" does? Press a button, the app will
+roll on the relevant table and a small label comes out of the printer: “Golden ring, 
+warm to the touch” , and a QR code. Whoever scans it reads what the ring really is.
 
 Treasure Tool draws random treasures from your own notes, prints a 12 × 29 mm
-label for each and puts the text behind it on your own website.
+label for each and puts the text behind it on your own website. It uses the 
+Fichero printer, a cheap Bluetooth thermal label printer sold at Action. 
+Internally it's an AiYin D11s made by Xiamen Print Future Technology. 
 
 > This project was created with AI agents. None of the code was written by
 > hand. I am not a developer; use this at your own discretion.
@@ -60,7 +63,7 @@ One note is one button. Each heading is a treasure: the heading is printed, the
 text below it goes online.
 
 ```markdown
-# Silver ring, warm to the touch
+# Golden ring, warm to the touch
 Its wearer always knows where the nearest coast is.
 
 *Worth 40 GP.*
